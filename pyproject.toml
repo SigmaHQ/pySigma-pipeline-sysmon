@@ -15,7 +15,7 @@ python = "^3.11"
 pysigma = "^2.0.1"
 
 [tool.poetry.group.dev.dependencies]
-black = "^24.10"
+black = ">=24.10,<27.0"
 pytest = "^8.3"
 pytest-cov = "^6.0"
 defusedxml = "^0.7"
