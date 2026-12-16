@@ -1,14 +1,28 @@
-from sigma.processing.transformations import (
-    AddConditionTransformation,
-    ChangeLogsourceTransformation,
-)
 from dataclasses import dataclass
 from typing import Union
 
 from sigma.correlations import SigmaCorrelationRule
 from sigma.rule import SigmaRule
+from sigma.processing.transformations import (
+    AddConditionTransformation,
+    ChangeLogsourceTransformation,
+)
 from sigma.processing.conditions import LogsourceCondition, RuleProcessingCondition
 from sigma.processing.pipeline import ProcessingItem, ProcessingPipeline
+
+
+@dataclass
+class SysmonServiceCondition(RuleProcessingCondition):
+    """
+    Matches rules whose log source has no service or the sysmon service. LogsourceCondition treats
+    an unset service as "any service", so a rule with an explicit other service (e.g. security)
+    would otherwise be rewritten to Sysmon.
+    """
+
+    def match(self, rule: Union[SigmaRule, SigmaCorrelationRule]) -> bool:
+        if isinstance(rule, SigmaRule):
+            return rule.logsource.service in (None, "sysmon")
+        return True
 
 
 @dataclass
@@ -28,6 +42,7 @@ class RuleNotProcessedByCondition(RuleProcessingCondition):
 def _sysmon_rule_conditions(log_source: str) -> list[RuleProcessingCondition]:
     return [
         LogsourceCondition(category=log_source, product="windows"),
+        SysmonServiceCondition(),
         RuleNotProcessedByCondition(f"sysmon_{log_source}_logsource"),
     ]
 
@@ -65,6 +80,13 @@ sysmon_generic_logsource_eventid_mapping = (
     }
 )
 
+# Sysmon event ID 12 covers both registry object creation and deletion; its EventType field tells
+# them apart (CreateKey, DeleteKey or DeleteValue; value creation is event ID 13, SetValue).
+sysmon_generic_logsource_additional_conditions = {
+    "registry_add": {"EventType": "CreateKey"},
+    "registry_delete": {"EventType": ["DeleteKey", "DeleteValue"]},
+}
+
 
 # Deliberately not decorated with @Pipeline: that decorator is a process-wide singleton in
 # pySigma, so every decorated function aliases the same object and the last one decorated
@@ -84,6 +106,9 @@ def sysmon_pipeline() -> ProcessingPipeline:
                     transformation=AddConditionTransformation(
                         {
                             "EventID": event_id,
+                            **sysmon_generic_logsource_additional_conditions.get(
+                                log_source, {}
+                            ),
                         }
                     ),
                     rule_conditions=_sysmon_rule_conditions(log_source),
