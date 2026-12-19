@@ -742,6 +742,13 @@ def test_sysmon_runs_before_channel_pipelines(process_creation_sigma_rule):
     ]
 
 
+def test_sysmon_idempotent(process_creation_sigma_rule):
+    backend = TextQueryTestBackend(sysmon_pipeline() + sysmon_pipeline())
+    assert backend.convert(process_creation_sigma_rule) == [
+        'EventID=1 and CommandLine="test.exe foo bar" and Image endswith "\\test.exe"'
+    ]
+
+
 def process_creation_rule_with_service(service):
     return SigmaCollection.from_yaml(
         f"""
